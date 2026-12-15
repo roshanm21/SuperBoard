@@ -69,6 +69,13 @@ body {
     max-height: 65vh;
     pointer-events: none;
 }
+.board-item.resized img {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    object-fit: contain;
+}
 .delete-item {
     position: absolute;
     top: -11px;
@@ -95,6 +102,39 @@ body {
     opacity: 1;
     visibility: visible;
     transform: scale(1);
+    pointer-events: auto;
+    transition-delay: 0s;
+}
+.resize-item {
+    position: absolute;
+    right: -7px;
+    bottom: -7px;
+    z-index: 2;
+    width: 14px;
+    height: 14px;
+    padding: 0;
+    border: 1px solid #1683ff;
+    border-radius: 3px;
+    background: white;
+    cursor: nwse-resize;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 140ms ease, transform 140ms ease, visibility 0s linear 140ms;
+}
+.resize-item::after {
+    position: absolute;
+    right: 2px;
+    bottom: 2px;
+    width: 6px;
+    height: 6px;
+    border-right: 1px solid #1683ff;
+    border-bottom: 1px solid #1683ff;
+    content: "";
+}
+#board.move-items-mode .resize-item {
+    opacity: 1;
+    visibility: visible;
     pointer-events: auto;
     transition-delay: 0s;
 }
@@ -339,6 +379,12 @@ body {
         width: 44px;
         height: 44px;
         min-height: 44px;
+    }
+    .resize-item {
+        right: -11px;
+        bottom: -11px;
+        width: 22px;
+        height: 22px;
     }
     .btn-cont button {
         padding: 0 8px;

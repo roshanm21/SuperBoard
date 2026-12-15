@@ -25,6 +25,8 @@ let panInitialized = false;
 let drawing = false;
 let currentStroke = null;
 let movingItem = null;
+let resizingItem = null;
+let resizeStart = null;
 let moveOffsetX = 0;
 let moveOffsetY = 0;
 let moveItems = false;
@@ -250,6 +252,25 @@ board.addEventListener('pointermove', (e) => {
 
     lastPointer = clientToWorld(e.clientX, e.clientY);
 
+    if (resizingItem && resizeStart) {
+        const deltaX = e.clientX - resizeStart.clientX;
+        const deltaY = e.clientY - resizeStart.clientY;
+        const widthFromX = resizeStart.width + deltaX;
+        const widthFromY = (resizeStart.height + deltaY) * resizeStart.ratio;
+        const proposedWidth = Math.abs(deltaX) >= Math.abs(deltaY * resizeStart.ratio)
+            ? widthFromX
+            : widthFromY;
+        const maxWidth = Math.max(40, Math.min(
+            worldWidth - resizeStart.left - 12,
+            (worldHeight - resizeStart.top - 12) * resizeStart.ratio
+        ));
+        const width = Math.min(maxWidth, Math.max(40, proposedWidth));
+        resizingItem.style.width = `${width}px`;
+        resizingItem.style.height = `${width / resizeStart.ratio}px`;
+        resizingItem.classList.add('resized');
+        return;
+    }
+
     if (movingItem) {
         const left = lastPointer.x - moveOffsetX;
         const top = lastPointer.y - moveOffsetY;
@@ -279,6 +300,11 @@ board.addEventListener('pointerdown', (e) => {
             if (currentStroke) finishStroke();
             if (movingItem) {
                 movingItem = null;
+                saveHistory();
+            }
+            if (resizingItem) {
+                resizingItem = null;
+                resizeStart = null;
                 saveHistory();
             }
             panGesture = null;
@@ -314,6 +340,24 @@ board.addEventListener('pointerdown', (e) => {
     }
 
     if (e.target.closest('.delete-item')) return;
+
+    const resizeHandle = e.target.closest('.resize-item');
+    if (moveItems && resizeHandle) {
+        e.preventDefault();
+        resizingItem = resizeHandle.closest('.board-item');
+        const itemBounds = resizingItem.getBoundingClientRect();
+        resizeStart = {
+            clientX: e.clientX,
+            clientY: e.clientY,
+            width: itemBounds.width,
+            height: itemBounds.height,
+            ratio: itemBounds.width / itemBounds.height,
+            left: Number.parseFloat(resizingItem.style.left) || 0,
+            top: Number.parseFloat(resizingItem.style.top) || 0
+        };
+        board.setPointerCapture(e.pointerId);
+        return;
+    }
 
     const item = e.target.closest('.board-item');
     if (moveItems && item) {
@@ -369,6 +413,11 @@ function stopPointerAction(e) {
 
     if (singlePanGesture?.pointerId === e.pointerId) {
         singlePanGesture = null;
+    }
+    if (resizingItem) {
+        resizingItem = null;
+        resizeStart = null;
+        saveHistory();
     }
     if (currentStroke) finishStroke();
     if (movingItem) {
@@ -478,12 +527,17 @@ function draw(e) {
     }
 }
 
-function addPastedItem(src, x = lastPointer.x, y = lastPointer.y, recordHistory = true) {
+function addPastedItem(src, x = lastPointer.x, y = lastPointer.y, recordHistory = true, size = null) {
     const item = document.createElement('div');
     item.className = 'board-item';
     item.style.left = `${x}px`;
     item.style.top = `${y}px`;
     item.dataset.src = src;
+    if (size?.width && size?.height) {
+        item.classList.add('resized');
+        item.style.width = size.width;
+        item.style.height = size.height;
+    }
 
     const image = document.createElement('img');
     image.alt = 'Pasted whiteboard item';
@@ -498,6 +552,12 @@ function addPastedItem(src, x = lastPointer.x, y = lastPointer.y, recordHistory 
         saveHistory();
         item.addEventListener('animationend', () => item.remove(), { once: true });
     });
+
+    const resizeButton = document.createElement('button');
+    resizeButton.className = 'resize-item';
+    resizeButton.type = 'button';
+    resizeButton.setAttribute('aria-label', 'Resize pasted item');
+    resizeButton.title = 'Resize item';
 
     const imageLoaded = new Promise((resolve, reject) => {
         image.addEventListener('load', () => {
@@ -516,7 +576,7 @@ function addPastedItem(src, x = lastPointer.x, y = lastPointer.y, recordHistory 
         }, { once: true });
     });
 
-    item.append(image, deleteButton);
+    item.append(image, deleteButton, resizeButton);
     items.append(item);
     image.src = src;
     return imageLoaded;
@@ -605,12 +665,22 @@ document.addEventListener('paste', (e) => {
 
 moveItemsButton.addEventListener('click', () => {
     moveItems = !moveItems;
+    if (moveItems && panMode) {
+        panMode = false;
+        panModeButton.setAttribute('aria-pressed', 'false');
+        board.classList.remove('pan-mode');
+    }
     moveItemsButton.setAttribute('aria-pressed', String(moveItems));
     board.classList.toggle('move-items-mode', moveItems);
 });
 
 panModeButton.addEventListener('click', () => {
     panMode = !panMode;
+    if (panMode && moveItems) {
+        moveItems = false;
+        moveItemsButton.setAttribute('aria-pressed', 'false');
+        board.classList.remove('move-items-mode');
+    }
     panModeButton.setAttribute('aria-pressed', String(panMode));
     board.classList.toggle('pan-mode', panMode);
 });
@@ -658,7 +728,9 @@ function captureState() {
         items: [...items.querySelectorAll('.board-item:not(.removing)')].map(item => ({
             src: item.dataset.src,
             left: item.style.left,
-            top: item.style.top
+            top: item.style.top,
+            width: item.style.width,
+            height: item.style.height
         }))
     };
 }
@@ -678,7 +750,11 @@ function sameState(first, second) {
         && first.items.length === second.items.length
         && first.items.every((item, index) => {
             const other = second.items[index];
-            return item.src === other.src && item.left === other.left && item.top === other.top;
+            return item.src === other.src
+                && item.left === other.left
+                && item.top === other.top
+                && item.width === other.width
+                && item.height === other.height;
         });
 }
 
@@ -748,7 +824,8 @@ async function restoreHistory(index) {
             item.src,
             Number.parseFloat(item.left),
             Number.parseFloat(item.top),
-            false
+            false,
+            { width: item.width, height: item.height }
         )));
         strokes = cloneStrokes(state.strokes);
         currentStroke = null;

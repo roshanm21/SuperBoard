@@ -33,6 +33,8 @@ let activeTouchPointers = new Map();
 let panGesture = null;
 let singlePanGesture = null;
 let multiTouchActive = false;
+let nativeMultiTouchActive = false;
+let nativePanGesture = null;
 let pendingTouch = null;
 let strokes = [];
 let history = [];
@@ -202,7 +204,7 @@ updateHistoryButtons();
 window.addEventListener('resize', resizeCanvas);
 
 board.addEventListener('pointermove', (e) => {
-    if (restoringHistory) return;
+    if (restoringHistory || nativeMultiTouchActive) return;
 
     if (e.pointerType === 'touch' && activeTouchPointers.has(e.pointerId)) {
         activeTouchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -263,6 +265,10 @@ board.addEventListener('pointermove', (e) => {
 
 board.addEventListener('pointerdown', (e) => {
     if (restoringHistory) return;
+    if (nativeMultiTouchActive && e.pointerType === 'touch') {
+        e.preventDefault();
+        return;
+    }
 
     if (e.pointerType === 'touch') {
         activeTouchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -337,6 +343,13 @@ board.addEventListener('pointerdown', (e) => {
 });
 
 function stopPointerAction(e) {
+    if (nativeMultiTouchActive && e.pointerType === 'touch') {
+        if (board.hasPointerCapture(e.pointerId)) {
+            board.releasePointerCapture(e.pointerId);
+        }
+        return;
+    }
+
     if (e.pointerType === 'touch') {
         if (e.type === 'pointerup'
             && !multiTouchActive
@@ -370,6 +383,76 @@ function stopPointerAction(e) {
 
 board.addEventListener('pointerup', stopPointerAction);
 board.addEventListener('pointercancel', stopPointerAction);
+
+function touchMidpoint(touches) {
+    const first = touches[0];
+    const second = touches[1];
+    return {
+        x: (first.clientX + second.clientX) / 2,
+        y: (first.clientY + second.clientY) / 2
+    };
+}
+
+function beginNativeMultiTouch(e) {
+    e.preventDefault();
+    nativeMultiTouchActive = true;
+    multiTouchActive = true;
+    pendingTouch = null;
+    singlePanGesture = null;
+    if (currentStroke) finishStroke();
+    if (movingItem) {
+        movingItem = null;
+        saveHistory();
+    }
+
+    nativePanGesture = null;
+    if (panMode) {
+        const midpoint = touchMidpoint(e.touches);
+        nativePanGesture = { ...midpoint, panX, panY };
+        board.classList.add('is-panning');
+    } else {
+        board.classList.remove('is-panning');
+    }
+}
+
+board.addEventListener('touchstart', (e) => {
+    if (e.touches.length >= 2) beginNativeMultiTouch(e);
+}, { passive: false });
+
+board.addEventListener('touchmove', (e) => {
+    if (!nativeMultiTouchActive) return;
+    e.preventDefault();
+    if (!panMode || e.touches.length < 2 || !nativePanGesture) return;
+
+    const midpoint = touchMidpoint(e.touches);
+    panX = nativePanGesture.panX + midpoint.x - nativePanGesture.x;
+    panY = nativePanGesture.panY + midpoint.y - nativePanGesture.y;
+    constrainPan();
+    updateWorldPosition();
+    renderCanvas();
+    lastPointer = clientToWorld(midpoint.x, midpoint.y);
+}, { passive: false });
+
+function endNativeMultiTouch(e) {
+    if (!nativeMultiTouchActive) return;
+    e.preventDefault();
+    if (e.touches.length === 0) {
+        nativeMultiTouchActive = false;
+        multiTouchActive = false;
+        activeTouchPointers.clear();
+        pendingTouch = null;
+        nativePanGesture = null;
+        panGesture = null;
+        board.classList.remove('is-panning');
+    } else if (e.touches.length < 2) {
+        nativePanGesture = null;
+        panGesture = null;
+        board.classList.remove('is-panning');
+    }
+}
+
+board.addEventListener('touchend', endNativeMultiTouch, { passive: false });
+board.addEventListener('touchcancel', endNativeMultiTouch, { passive: false });
 
 board.addEventListener('wheel', (e) => {
     if (!panMode) return;
@@ -523,6 +606,7 @@ document.addEventListener('paste', (e) => {
 moveItemsButton.addEventListener('click', () => {
     moveItems = !moveItems;
     moveItemsButton.setAttribute('aria-pressed', String(moveItems));
+    board.classList.toggle('move-items-mode', moveItems);
 });
 
 panModeButton.addEventListener('click', () => {

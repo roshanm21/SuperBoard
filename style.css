@@ -55,10 +55,13 @@ body {
 }
 .board-item {
     position: absolute;
-    border: 1px solid #1683ff;
+    border: 1px solid transparent;
     pointer-events: auto;
     user-select: none;
     -webkit-user-drag: none;
+}
+#board.move-items-mode .board-item {
+    border-color: #1683ff;
 }
 .board-item img {
     display: block;
@@ -82,7 +85,18 @@ body {
     color: white;
     font: 16px/1 sans-serif;
     cursor: pointer;
+    opacity: 0;
+    visibility: hidden;
+    transform: scale(0.75);
+    pointer-events: none;
+    transition: opacity 140ms ease, transform 140ms ease, visibility 0s linear 140ms;
+}
+#board.move-items-mode .delete-item {
+    opacity: 1;
+    visibility: visible;
+    transform: scale(1);
     pointer-events: auto;
+    transition-delay: 0s;
 }
 .btn-cont{
     position: fixed;
@@ -320,6 +334,11 @@ body {
     .history-actions {
         top: 120px;
         right: 10px;
+    }
+    .history-actions button {
+        width: 44px;
+        height: 44px;
+        min-height: 44px;
     }
     .btn-cont button {
         padding: 0 8px;

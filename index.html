@@ -39,9 +39,16 @@
                 <path d="M20 9h-9a7 7 0 0 0 0 14h2"></path>
             </svg>
         </button>
+        <button id="panmode" type="button" aria-label="Pan canvas" title="Pan canvas" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3v18M3 12h18"></path>
+                <path d="m8 7 4-4 4 4M8 17l4 4 4-4M7 8l-4 4 4 4m10-8 4 4-4 4"></path>
+            </svg>
+        </button>
     </div>
     <h2 id="watermark">Rosh</h2>
     <main id="board" aria-label="Whiteboard">
+        <div id="paper"></div>
         <canvas id="canvas" aria-label="Drawing layer"></canvas>
         <div id="items" aria-label="Pasted items"></div>
     </main>

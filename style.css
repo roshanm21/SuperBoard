@@ -11,26 +11,46 @@ body {
     width: 100%;
     height: 100%;
     overflow: hidden;
+    background: #d1d5db;
 }
 #board {
     position: fixed;
     inset: 0;
+    overflow: hidden;
     touch-action: none;
+    background: #d1d5db;
+}
+#board.pan-mode {
+    cursor: grab;
+}
+#board.pan-mode.is-panning {
+    cursor: grabbing;
+}
+#paper {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 0;
+    background: white;
+    border: 1px solid #111;
+    pointer-events: none;
 }
 #canvas {
     display: block;
     position: absolute;
-    inset: 0;
+    top: 0;
+    left: 0;
     width: 100%;
     height: 100%;
-    border: 1px black solid;
+    border: 0;
     pointer-events: none;
-    z-index: 2;
+    z-index: 3;
 }
 #items {
     position: absolute;
-    inset: 0;
-    z-index: 1;
+    top: 0;
+    left: 0;
+    z-index: 2;
     pointer-events: none;
 }
 .board-item {
@@ -151,6 +171,14 @@ body {
 .history-actions button[aria-disabled="true"] {
     opacity: 0.55;
     cursor: pointer;
+}
+#panmode[aria-pressed="true"] {
+    border-color: #1683ff;
+    background: #1683ff;
+    color: white;
+}
+#panmode[aria-pressed="true"]:hover {
+    background: #0873ed;
 }
 .history-actions button.unavailable-shake {
     border-color: #ef4444;

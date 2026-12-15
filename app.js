@@ -1,4 +1,5 @@
 const canv = document.getElementById('canvas');
+const paper = document.getElementById('paper');
 const clearboard = document.getElementById('clearboard');
 const undoButton = document.getElementById('undo');
 const redoButton = document.getElementById('redo');
@@ -8,47 +9,190 @@ const colorSwatch = document.getElementById('color-swatch');
 const board = document.getElementById('board');
 const items = document.getElementById('items');
 const moveItemsButton = document.getElementById('moveitems');
+const panModeButton = document.getElementById('panmode');
 
 const maxHistoryEntries = 30;
+const worldScale = 10;
+const panMargin = 80;
 const ctx = canv.getContext('2d');
-let posX = 0;
-let posY = 0;
+let viewportWidth = 0;
+let viewportHeight = 0;
+let worldWidth = 0;
+let worldHeight = 0;
+let panX = 0;
+let panY = 0;
+let panInitialized = false;
 let drawing = false;
+let currentStroke = null;
 let movingItem = null;
 let moveOffsetX = 0;
 let moveOffsetY = 0;
 let moveItems = false;
+let panMode = false;
+let activeTouchPointers = new Map();
+let panGesture = null;
+let singlePanGesture = null;
+let multiTouchActive = false;
+let pendingTouch = null;
+let strokes = [];
 let history = [];
 let historyIndex = -1;
 let restoringHistory = false;
 const rotationCounts = new WeakMap();
 const rotationAnimations = new WeakMap();
-let lastPointer = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+let lastPointer = { x: 0, y: 0 };
 
 function resizeCanvas() {
-    const rect = canv.getBoundingClientRect();
+    const bounds = board.getBoundingClientRect();
+    const nextViewportWidth = bounds.width;
+    const nextViewportHeight = bounds.height;
+    const previousWorldWidth = worldWidth;
+    const previousWorldHeight = worldHeight;
+    const previousCenterX = panInitialized ? viewportWidth / 2 - panX : 0;
+    const previousCenterY = panInitialized ? viewportHeight / 2 - panY : 0;
     const ratio = window.devicePixelRatio || 1;
-    const snapshot = document.createElement('canvas');
-    snapshot.width = canv.width;
-    snapshot.height = canv.height;
-    if (snapshot.width && snapshot.height) {
-        snapshot.getContext('2d').drawImage(canv, 0, 0);
-    }
 
-    canv.width = Math.round(rect.width * ratio);
-    canv.height = Math.round(rect.height * ratio);
+    viewportWidth = nextViewportWidth;
+    viewportHeight = nextViewportHeight;
+    worldWidth = viewportWidth * worldScale;
+    worldHeight = viewportHeight * worldScale;
+
+    canv.style.width = `${viewportWidth}px`;
+    canv.style.height = `${viewportHeight}px`;
+    canv.width = Math.round(viewportWidth * ratio);
+    canv.height = Math.round(viewportHeight * ratio);
+    paper.style.width = `${worldWidth}px`;
+    paper.style.height = `${worldHeight}px`;
+    items.style.width = `${worldWidth}px`;
+    items.style.height = `${worldHeight}px`;
+
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.setLineDash([]);
     ctx.lineDashOffset = 0;
-    ctx.strokeStyle = document.getElementById('pstroke').value;
+    ctx.strokeStyle = colorInput.value;
     ctx.lineWidth = pwidth.value;
 
-    if (snapshot.width && snapshot.height) {
-        ctx.drawImage(snapshot, 0, 0, snapshot.width, snapshot.height, 0, 0, rect.width, rect.height);
+    if (!panInitialized) {
+        panX = -(worldWidth - viewportWidth) / 2;
+        panY = -(worldHeight - viewportHeight) / 2;
+        panInitialized = true;
+    } else {
+        panX = viewportWidth / 2 - previousCenterX * (worldWidth / previousWorldWidth);
+        panY = viewportHeight / 2 - previousCenterY * (worldHeight / previousWorldHeight);
     }
+
+    constrainPan();
+    updateWorldPosition();
+    lastPointer = clientToWorld(viewportWidth / 2, viewportHeight / 2);
+    renderCanvas();
+}
+
+function constrainPan() {
+    panX = Math.min(panMargin, Math.max(viewportWidth - worldWidth + panMargin, panX));
+    panY = Math.min(panMargin, Math.max(viewportHeight - worldHeight + panMargin, panY));
+}
+
+function updateWorldPosition() {
+    const transform = `translate(${panX}px, ${panY}px)`;
+    paper.style.transform = transform;
+    items.style.transform = transform;
+}
+
+function clientToWorld(clientX, clientY) {
+    const bounds = board.getBoundingClientRect();
+    return {
+        x: clientX - bounds.left - panX,
+        y: clientY - bounds.top - panY
+    };
+}
+
+function setWorldTransform() {
+    const ratio = window.devicePixelRatio || 1;
+    ctx.setTransform(ratio, 0, 0, ratio, panX * ratio, panY * ratio);
+}
+
+function renderStroke(stroke) {
+    if (!stroke.points.length) return;
+
+    ctx.strokeStyle = stroke.color;
+    ctx.fillStyle = stroke.color;
+    ctx.lineWidth = stroke.width;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const first = stroke.points[0];
+    ctx.beginPath();
+    ctx.arc(first.x, first.y, stroke.width / 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (stroke.points.length < 2) return;
+    ctx.beginPath();
+    ctx.moveTo(first.x, first.y);
+    for (let index = 1; index < stroke.points.length; index += 1) {
+        const previous = stroke.points[index - 1];
+        const point = stroke.points[index];
+        const midpointX = (previous.x + point.x) / 2;
+        const midpointY = (previous.y + point.y) / 2;
+        ctx.quadraticCurveTo(previous.x, previous.y, midpointX, midpointY);
+    }
+    const last = stroke.points[stroke.points.length - 1];
+    ctx.lineTo(last.x, last.y);
+    ctx.stroke();
+}
+
+function renderCanvas() {
+    const ratio = window.devicePixelRatio || 1;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canv.width, canv.height);
+    setWorldTransform();
+    strokes.forEach(renderStroke);
+    if (currentStroke) renderStroke(currentStroke);
+    ctx.restore();
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+}
+
+function drawStrokeSegment(stroke, previous, point) {
+    const midpointX = (previous.x + point.x) / 2;
+    const midpointY = (previous.y + point.y) / 2;
+    ctx.save();
+    setWorldTransform();
+    ctx.strokeStyle = stroke.color;
+    ctx.lineWidth = stroke.width;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(previous.x, previous.y);
+    ctx.quadraticCurveTo(previous.x, previous.y, midpointX, midpointY);
+    ctx.lineTo(point.x, point.y);
+    ctx.stroke();
+    ctx.restore();
+}
+
+function startStroke(point) {
+    currentStroke = {
+        color: ctx.strokeStyle,
+        width: ctx.lineWidth,
+        points: [point]
+    };
+    drawing = true;
+    ctx.save();
+    setWorldTransform();
+    ctx.fillStyle = currentStroke.color;
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, currentStroke.width / 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+}
+
+function finishStroke() {
+    if (!currentStroke) return;
+    strokes.push(currentStroke);
+    currentStroke = null;
+    drawing = false;
+    saveHistory();
 }
 
 resizeCanvas();
@@ -59,14 +203,56 @@ window.addEventListener('resize', resizeCanvas);
 
 board.addEventListener('pointermove', (e) => {
     if (restoringHistory) return;
-    lastPointer = { x: e.clientX, y: e.clientY };
+
+    if (e.pointerType === 'touch' && activeTouchPointers.has(e.pointerId)) {
+        activeTouchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    if (multiTouchActive) {
+        if (panMode && activeTouchPointers.size >= 2 && panGesture) {
+            const [first, second] = [...activeTouchPointers.values()];
+            const midpointX = (first.x + second.x) / 2;
+            const midpointY = (first.y + second.y) / 2;
+            panX = panGesture.panX + midpointX - panGesture.x;
+            panY = panGesture.panY + midpointY - panGesture.y;
+            constrainPan();
+            updateWorldPosition();
+            renderCanvas();
+            lastPointer = clientToWorld(midpointX, midpointY);
+        }
+        return;
+    }
+
+    if (singlePanGesture?.pointerId === e.pointerId) {
+        panX = singlePanGesture.panX + e.clientX - singlePanGesture.x;
+        panY = singlePanGesture.panY + e.clientY - singlePanGesture.y;
+        constrainPan();
+        updateWorldPosition();
+        renderCanvas();
+        lastPointer = clientToWorld(e.clientX, e.clientY);
+        return;
+    }
+
+    if (e.pointerType === 'touch' && pendingTouch?.pointerId === e.pointerId) {
+        const distance = Math.hypot(
+            e.clientX - pendingTouch.clientX,
+            e.clientY - pendingTouch.clientY
+        );
+        if (distance > 2) {
+            startStroke(pendingTouch.world);
+            pendingTouch = null;
+        } else {
+            return;
+        }
+    }
+
+    lastPointer = clientToWorld(e.clientX, e.clientY);
 
     if (movingItem) {
-        const bounds = board.getBoundingClientRect();
-        const maxLeft = Math.max(0, bounds.width - movingItem.offsetWidth - 12);
-        const maxTop = Math.max(12, bounds.height - movingItem.offsetHeight);
-        const left = e.clientX - bounds.left - moveOffsetX;
-        const top = e.clientY - bounds.top - moveOffsetY;
+        const left = lastPointer.x - moveOffsetX;
+        const top = lastPointer.y - moveOffsetY;
+        const maxLeft = Math.max(0, worldWidth - movingItem.offsetWidth - 12);
+        const maxTop = Math.max(12, worldHeight - movingItem.offsetHeight);
         movingItem.style.left = `${Math.min(maxLeft, Math.max(0, left))}px`;
         movingItem.style.top = `${Math.min(maxTop, Math.max(12, top))}px`;
         return;
@@ -77,6 +263,50 @@ board.addEventListener('pointermove', (e) => {
 
 board.addEventListener('pointerdown', (e) => {
     if (restoringHistory) return;
+
+    if (e.pointerType === 'touch') {
+        activeTouchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activeTouchPointers.size >= 2) {
+            e.preventDefault();
+            multiTouchActive = true;
+            pendingTouch = null;
+            if (currentStroke) finishStroke();
+            if (movingItem) {
+                movingItem = null;
+                saveHistory();
+            }
+            panGesture = null;
+            if (panMode) {
+                const [first, second] = [...activeTouchPointers.values()];
+                panGesture = {
+                    x: (first.x + second.x) / 2,
+                    y: (first.y + second.y) / 2,
+                    panX,
+                    panY
+                };
+                board.classList.add('is-panning');
+            }
+            singlePanGesture = null;
+            board.setPointerCapture(e.pointerId);
+            return;
+        }
+    }
+
+    if (panMode) {
+        e.preventDefault();
+        pendingTouch = null;
+        singlePanGesture = {
+            pointerId: e.pointerId,
+            x: e.clientX,
+            y: e.clientY,
+            panX,
+            panY
+        };
+        board.classList.add('is-panning');
+        board.setPointerCapture(e.pointerId);
+        return;
+    }
+
     if (e.target.closest('.delete-item')) return;
 
     const item = e.target.closest('.board-item');
@@ -91,55 +321,77 @@ board.addEventListener('pointerdown', (e) => {
     }
 
     if (moveItems) return;
-    init(e);
-    drawing = true;
+    if (e.pointerType === 'touch') {
+        pendingTouch = {
+            pointerId: e.pointerId,
+            clientX: e.clientX,
+            clientY: e.clientY,
+            world: clientToWorld(e.clientX, e.clientY)
+        };
+        board.setPointerCapture(e.pointerId);
+        return;
+    }
+
+    startStroke(clientToWorld(e.clientX, e.clientY));
     board.setPointerCapture(e.pointerId);
 });
 
 function stopPointerAction(e) {
-    const changed = drawing || Boolean(movingItem);
-    drawing = false;
-    movingItem = null;
+    if (e.pointerType === 'touch') {
+        if (e.type === 'pointerup'
+            && !multiTouchActive
+            && pendingTouch?.pointerId === e.pointerId) {
+            startStroke(pendingTouch.world);
+        }
+
+        activeTouchPointers.delete(e.pointerId);
+        if (activeTouchPointers.size === 0) {
+            multiTouchActive = false;
+            panGesture = null;
+            pendingTouch = null;
+        } else if (multiTouchActive) {
+            panGesture = null;
+        }
+    }
+
+    if (singlePanGesture?.pointerId === e.pointerId) {
+        singlePanGesture = null;
+    }
+    if (currentStroke) finishStroke();
+    if (movingItem) {
+        movingItem = null;
+        saveHistory();
+    }
     if (board.hasPointerCapture(e.pointerId)) {
         board.releasePointerCapture(e.pointerId);
     }
-    if (changed) saveHistory();
+    board.classList.toggle('is-panning', Boolean(singlePanGesture || (multiTouchActive && panMode && panGesture)));
 }
 
 board.addEventListener('pointerup', stopPointerAction);
 board.addEventListener('pointercancel', stopPointerAction);
 
-function init(e) {
-    const bounds = canv.getBoundingClientRect();
-    posX = e.clientX - bounds.left;
-    posY = e.clientY - bounds.top;
-    ctx.setLineDash([]);
-    ctx.beginPath();
-    ctx.arc(posX, posY, ctx.lineWidth / 2, 0, Math.PI * 2);
-    ctx.fillStyle = ctx.strokeStyle;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(posX, posY);
-}
+board.addEventListener('wheel', (e) => {
+    if (!panMode) return;
+    e.preventDefault();
+    panX -= e.deltaX;
+    panY -= e.deltaY;
+    constrainPan();
+    updateWorldPosition();
+    renderCanvas();
+}, { passive: false });
 
 function draw(e) {
-    if (!drawing) return;
+    if (!drawing || !currentStroke) return;
 
     const events = typeof e.getCoalescedEvents === 'function'
         ? e.getCoalescedEvents()
         : [e];
-    const bounds = canv.getBoundingClientRect();
-
     for (const event of events) {
-        const nextX = event.clientX - bounds.left;
-        const nextY = event.clientY - bounds.top;
-        const midpointX = (posX + nextX) / 2;
-        const midpointY = (posY + nextY) / 2;
-
-        ctx.quadraticCurveTo(posX, posY, midpointX, midpointY);
-        ctx.stroke();
-        posX = nextX;
-        posY = nextY;
+        const point = clientToWorld(event.clientX, event.clientY);
+        const previous = currentStroke.points[currentStroke.points.length - 1];
+        currentStroke.points.push(point);
+        drawStrokeSegment(currentStroke, previous, point);
     }
 }
 
@@ -166,9 +418,8 @@ function addPastedItem(src, x = lastPointer.x, y = lastPointer.y, recordHistory 
 
     const imageLoaded = new Promise((resolve, reject) => {
         image.addEventListener('load', () => {
-            const bounds = board.getBoundingClientRect();
-            const maxLeft = Math.max(0, bounds.width - item.offsetWidth - 12);
-            const maxTop = Math.max(12, bounds.height - item.offsetHeight);
+            const maxLeft = Math.max(0, worldWidth - item.offsetWidth - 12);
+            const maxTop = Math.max(12, worldHeight - item.offsetHeight);
             const left = Number.parseFloat(item.style.left) || 0;
             const top = Number.parseFloat(item.style.top) || 12;
             item.style.left = `${Math.min(maxLeft, Math.max(0, left))}px`;
@@ -274,11 +525,17 @@ moveItemsButton.addEventListener('click', () => {
     moveItemsButton.setAttribute('aria-pressed', String(moveItems));
 });
 
+panModeButton.addEventListener('click', () => {
+    panMode = !panMode;
+    panModeButton.setAttribute('aria-pressed', String(panMode));
+    board.classList.toggle('pan-mode', panMode);
+});
+
 clearboard.addEventListener('click', () => {
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, canv.width, canv.height);
-    ctx.restore();
+    strokes = [];
+    currentStroke = null;
+    drawing = false;
+    renderCanvas();
     items.replaceChildren();
     saveHistory();
 });
@@ -303,9 +560,17 @@ redoButton.addEventListener('click', () => {
     restoreHistory(historyIndex + 1);
 });
 
+function cloneStrokes(source) {
+    return source.map(stroke => ({
+        color: stroke.color,
+        width: stroke.width,
+        points: stroke.points.map(point => ({ x: point.x, y: point.y }))
+    }));
+}
+
 function captureState() {
     return {
-        drawing: canv.toDataURL('image/png'),
+        strokes: cloneStrokes(strokes),
         items: [...items.querySelectorAll('.board-item:not(.removing)')].map(item => ({
             src: item.dataset.src,
             left: item.style.left,
@@ -315,7 +580,17 @@ function captureState() {
 }
 
 function sameState(first, second) {
-    return first.drawing === second.drawing
+    return first.strokes.length === second.strokes.length
+        && first.strokes.every((stroke, strokeIndex) => {
+            const other = second.strokes[strokeIndex];
+            return stroke.color === other.color
+                && stroke.width === other.width
+                && stroke.points.length === other.points.length
+                && stroke.points.every((point, pointIndex) => {
+                    const otherPoint = other.points[pointIndex];
+                    return point.x === otherPoint.x && point.y === otherPoint.y;
+                });
+        })
         && first.items.length === second.items.length
         && first.items.every((item, index) => {
             const other = second.items[index];
@@ -354,6 +629,8 @@ function shakeUnavailableButton(button) {
 }
 
 function rotateHistoryIcon(button) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
     const count = (rotationCounts.get(button) || 0) + 1;
     rotationCounts.set(button, count);
     rotationAnimations.get(button)?.cancel();
@@ -382,10 +659,6 @@ async function restoreHistory(index) {
     updateHistoryButtons();
     try {
         const state = history[index];
-        const drawingImage = new Image();
-        drawingImage.src = state.drawing;
-        await drawingImage.decode();
-
         items.replaceChildren();
         await Promise.all(state.items.map(item => addPastedItem(
             item.src,
@@ -393,12 +666,10 @@ async function restoreHistory(index) {
             Number.parseFloat(item.top),
             false
         )));
-
-        ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.clearRect(0, 0, canv.width, canv.height);
-        ctx.drawImage(drawingImage, 0, 0, canv.width, canv.height);
-        ctx.restore();
+        strokes = cloneStrokes(state.strokes);
+        currentStroke = null;
+        drawing = false;
+        renderCanvas();
         historyIndex = index;
     } catch (error) {
         console.error('Unable to restore board history:', error);

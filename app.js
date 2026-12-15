@@ -134,15 +134,20 @@ function renderStroke(stroke) {
     if (stroke.points.length < 2) return;
     ctx.beginPath();
     ctx.moveTo(first.x, first.y);
-    for (let index = 1; index < stroke.points.length; index += 1) {
-        const previous = stroke.points[index - 1];
-        const point = stroke.points[index];
-        const midpointX = (previous.x + point.x) / 2;
-        const midpointY = (previous.y + point.y) / 2;
-        ctx.quadraticCurveTo(previous.x, previous.y, midpointX, midpointY);
+    for (let index = 0; index < stroke.points.length - 1; index += 1) {
+        const previous = stroke.points[Math.max(0, index - 1)];
+        const start = stroke.points[index];
+        const end = stroke.points[index + 1];
+        const next = stroke.points[Math.min(stroke.points.length - 1, index + 2)];
+        ctx.bezierCurveTo(
+            start.x + (end.x - previous.x) / 6,
+            start.y + (end.y - previous.y) / 6,
+            end.x - (next.x - start.x) / 6,
+            end.y - (next.y - start.y) / 6,
+            end.x,
+            end.y
+        );
     }
-    const last = stroke.points[stroke.points.length - 1];
-    ctx.lineTo(last.x, last.y);
     ctx.stroke();
 }
 
@@ -158,23 +163,6 @@ function renderCanvas() {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 }
 
-function drawStrokeSegment(stroke, previous, point) {
-    const midpointX = (previous.x + point.x) / 2;
-    const midpointY = (previous.y + point.y) / 2;
-    ctx.save();
-    setWorldTransform();
-    ctx.strokeStyle = stroke.color;
-    ctx.lineWidth = stroke.width;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(previous.x, previous.y);
-    ctx.quadraticCurveTo(previous.x, previous.y, midpointX, midpointY);
-    ctx.lineTo(point.x, point.y);
-    ctx.stroke();
-    ctx.restore();
-}
-
 function startStroke(point) {
     currentStroke = {
         color: ctx.strokeStyle,
@@ -182,13 +170,7 @@ function startStroke(point) {
         points: [point]
     };
     drawing = true;
-    ctx.save();
-    setWorldTransform();
-    ctx.fillStyle = currentStroke.color;
-    ctx.beginPath();
-    ctx.arc(point.x, point.y, currentStroke.width / 2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    renderCanvas();
 }
 
 function finishStroke() {
@@ -521,18 +503,18 @@ function draw(e) {
         : [e];
     for (const event of events) {
         const point = clientToWorld(event.clientX, event.clientY);
-        const previous = currentStroke.points[currentStroke.points.length - 1];
         currentStroke.points.push(point);
-        drawStrokeSegment(currentStroke, previous, point);
     }
+    renderCanvas();
 }
 
-function addPastedItem(src, x = lastPointer.x, y = lastPointer.y, recordHistory = true, size = null) {
+function addPastedItem(src, x = lastPointer.x, y = lastPointer.y, recordHistory = true, size = null, kind = 'image') {
     const item = document.createElement('div');
     item.className = 'board-item';
     item.style.left = `${x}px`;
     item.style.top = `${y}px`;
     item.dataset.src = src;
+    item.dataset.kind = kind;
     if (size?.width && size?.height) {
         item.classList.add('resized');
         item.style.width = size.width;
@@ -638,22 +620,24 @@ document.addEventListener('paste', (e) => {
     const clipboard = e.clipboardData;
     if (!clipboard) return;
 
-    const imageSources = [];
+    const clipboardItems = [];
     for (const entry of clipboard.items) {
         if (entry.type.startsWith('image/')) {
             const imageFile = entry.getAsFile();
-            if (imageFile) imageSources.push(readImageAsDataURL(imageFile));
+            if (imageFile) clipboardItems.push({ source: readImageAsDataURL(imageFile), kind: 'image' });
         }
     }
 
     const text = clipboard.getData('text/plain');
-    if (text) imageSources.push(Promise.resolve(textToImage(text)));
-    if (!imageSources.length) return;
+    if (text) clipboardItems.push({ source: Promise.resolve(textToImage(text)), kind: 'text' });
+    if (!clipboardItems.length) return;
 
     e.preventDefault();
     const x = lastPointer.x;
     const y = lastPointer.y;
-    Promise.allSettled(imageSources.map(source => source.then(src => addPastedItem(src, x, y, false))))
+    Promise.allSettled(clipboardItems.map(({ source, kind }) => (
+        source.then(src => addPastedItem(src, x, y, false, null, kind))
+    )))
         .then(results => {
             const failures = results.filter(result => result.status === 'rejected');
             if (failures.length) {
@@ -686,12 +670,19 @@ panModeButton.addEventListener('click', () => {
 });
 
 clearboard.addEventListener('click', () => {
-    strokes = [];
-    currentStroke = null;
-    drawing = false;
-    renderCanvas();
-    items.replaceChildren();
-    saveHistory();
+    if (strokes.length || currentStroke) {
+        strokes = [];
+        currentStroke = null;
+        drawing = false;
+        renderCanvas();
+        saveHistory();
+        return;
+    }
+
+    if (items.children.length) {
+        items.replaceChildren();
+        saveHistory();
+    }
 });
 
 undoButton.addEventListener('click', () => {
@@ -727,6 +718,7 @@ function captureState() {
         strokes: cloneStrokes(strokes),
         items: [...items.querySelectorAll('.board-item:not(.removing)')].map(item => ({
             src: item.dataset.src,
+            kind: item.dataset.kind,
             left: item.style.left,
             top: item.style.top,
             width: item.style.width,
@@ -751,6 +743,7 @@ function sameState(first, second) {
         && first.items.every((item, index) => {
             const other = second.items[index];
             return item.src === other.src
+                && item.kind === other.kind
                 && item.left === other.left
                 && item.top === other.top
                 && item.width === other.width
@@ -825,7 +818,8 @@ async function restoreHistory(index) {
             Number.parseFloat(item.left),
             Number.parseFloat(item.top),
             false,
-            { width: item.width, height: item.height }
+            { width: item.width, height: item.height },
+            item.kind
         )));
         strokes = cloneStrokes(state.strokes);
         currentStroke = null;

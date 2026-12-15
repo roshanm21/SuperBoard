@@ -12,46 +12,292 @@ body {
     height: 100%;
     overflow: hidden;
 }
+#board {
+    position: fixed;
+    inset: 0;
+    touch-action: none;
+}
 #canvas {
     display: block;
-    width: 100vw;
-    height: 100vh;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
     border: 1px black solid;
+    pointer-events: none;
+    z-index: 2;
+}
+#items {
+    position: absolute;
+    inset: 0;
     z-index: 1;
-    touch-action: none;
+    pointer-events: none;
+}
+.board-item {
+    position: absolute;
+    border: 1px solid #1683ff;
+    pointer-events: auto;
+    user-select: none;
+    -webkit-user-drag: none;
+}
+.board-item img {
+    display: block;
+    max-width: min(500px, 85vw);
+    max-height: 65vh;
+    pointer-events: none;
+}
+.delete-item {
+    position: absolute;
+    top: -11px;
+    right: -11px;
+    z-index: 1;
+    display: grid;
+    width: 20px;
+    height: 20px;
+    place-items: center;
+    padding: 0;
+    border: 1px solid white;
+    border-radius: 50%;
+    background: #1683ff;
+    color: white;
+    font: 16px/1 sans-serif;
+    cursor: pointer;
+    pointer-events: auto;
 }
 .btn-cont{
     position: fixed;
     top: 20px;
     left: 20px;
+    z-index: 4;
     display: flex;
-    max-width: 600px;
-    justify-content: space-between;
+    flex-wrap: wrap;
+    max-width: calc(100vw - 40px);
+    gap: 12px;
     align-items: center;
+    padding: 8px 12px;
+    border: 1px solid #e1e8f0;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.94);
+    box-shadow: 0 5px 18px rgba(27, 44, 66, 0.12);
+    backdrop-filter: blur(8px);
 }
-.btn-cont button {
-    padding: 5px 20px;
-    border-radius: 40px;
-    border: 3px solid transparent;
-    background-color: rgb(255, 199, 96);
-    
+.btn-cont button,
+.history-actions button {
+    min-height: 36px;
+    padding: 0 13px;
+    border: 1px solid #d8e0ea;
+    border-radius: 999px;
+    background: #f7f9fc;
+    color: #344256;
+    font: 600 13px/1 sans-serif;
+    cursor: pointer;
+    white-space: nowrap;
+    animation: controls-enter 400ms ease-out both;
+    transition: background-color 160ms ease, color 160ms ease, transform 120ms ease;
+}
+.btn-cont button:hover,
+.history-actions button:hover {
+    background: #edf2f8;
+    transform: translateY(-1px);
+}
+.btn-cont button:active,
+.history-actions button:active {
+    transform: scale(0.97);
+}
+.btn-cont button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    transform: none;
+}
+.btn-cont button:disabled:hover {
+    background: #f7f9fc;
+}
+.history-actions {
+    position: fixed;
+    top: 92px;
+    right: 20px;
+    z-index: 4;
+    display: flex;
+    gap: 8px;
+}
+.history-actions button {
+    display: grid;
+    width: 38px;
+    height: 38px;
+    min-height: 38px;
+    place-items: center;
+    padding: 0;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.94);
+    box-shadow: 0 5px 18px rgba(27, 44, 66, 0.12);
+}
+.history-actions svg {
+    width: 19px;
+    height: 19px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
+    transform-origin: center;
+    transition: transform 180ms ease;
+}
+#undo:hover svg {
+    transform: rotate(-14deg);
+}
+#redo:hover svg {
+    transform: rotate(14deg);
+}
+.history-actions button[aria-disabled="true"] {
+    opacity: 0.55;
+    cursor: pointer;
+}
+.history-actions button.unavailable-shake {
+    border-color: #ef4444;
+    background: #fff1f2;
+    color: #b91c1c;
+    opacity: 1;
+    animation: unavailable-shake 400ms ease-in-out;
+}
+#clearboard {
+    color: #8d3434;
+}
+#moveitems[aria-pressed="true"] {
+    border-color: #1683ff;
+    background-color: #1683ff;
+    color: white;
+}
+#moveitems[aria-pressed="true"]:hover {
+    border-color: #0873ed;
+    background-color: #0873ed;
 }
 .labelledinput {
-    margin: 0px 10px;
+    margin: 0;
     align-items: center;
     display: flex;
     flex-direction: column;
+    gap: 3px;
+    color: #566579;
+    font: 12px/1.2 sans-serif;
+    animation: controls-enter 400ms ease-out both;
+}
+.labelledinput:nth-of-type(1) {
+    animation-delay: 70ms;
+}
+.labelledinput:nth-of-type(2) {
+    animation-delay: 140ms;
+}
+#color-swatch {
+    width: 32px;
+    height: 32px;
+    border: 1px solid #cbd5e1;
+    border-radius: 50%;
+    background:
+        radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.55), transparent 48%),
+        linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.24)),
+        var(--swatch-color, #000000);
+    box-shadow:
+        inset 0 1px 2px rgba(255, 255, 255, 0.65),
+        inset 0 -3px 5px rgba(0, 0, 0, 0.28),
+        0 2px 4px rgba(27, 44, 66, 0.22);
+    cursor: pointer;
+    transition: box-shadow 160ms ease, transform 160ms ease;
+}
+#color-swatch:hover {
+    transform: translateY(-1px);
+    box-shadow:
+        inset 0 1px 2px rgba(255, 255, 255, 0.7),
+        inset 0 -3px 5px rgba(0, 0, 0, 0.3),
+        0 4px 7px rgba(27, 44, 66, 0.24);
+}
+#color-swatch:active {
+    transform: scale(0.96);
+}
+#color-swatch:focus-visible {
+    outline: 2px solid #1683ff;
+    outline-offset: 3px;
 }
 #pstroke {
-    width: 60px;
-    padding: 0;
-    border: 1px solid transparent;
-
-
+    display: none;
 }
-.btn-cont h2{
+.board-item {
+    animation: item-enter 200ms ease-out both;
+}
+.board-item.removing {
+    animation: item-remove 160ms ease-in both;
+    pointer-events: none;
+}
+#watermark {
     position: fixed;
     right: 20px;
     bottom: 20px;
     opacity: 0.3;
+    pointer-events: none;
+}
+@keyframes controls-enter {
+    from {
+        opacity: 0;
+        transform: translateY(-6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+@keyframes item-enter {
+    from {
+        opacity: 0;
+        transform: scale(0.96);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+@keyframes item-remove {
+    to {
+        opacity: 0;
+        transform: scale(0.9);
+    }
+}
+@keyframes unavailable-shake {
+    0%, 100% {
+        transform: translateX(0);
+    }
+    20%, 60% {
+        transform: translateX(-4px);
+    }
+    40%, 80% {
+        transform: translateX(4px);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
+    }
+}
+@media (max-width: 520px) {
+    .btn-cont {
+        left: 10px;
+        top: 10px;
+        max-width: calc(100vw - 20px);
+        gap: 8px;
+        padding: 6px 8px;
+    }
+    .history-actions {
+        top: 120px;
+        right: 10px;
+    }
+    .btn-cont button {
+        padding: 0 8px;
+        font-size: 12px;
+    }
+    .labelledinput {
+        font-size: 11px;
+    }
 }

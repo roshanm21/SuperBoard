@@ -12,20 +12,39 @@
 <body>
     
     <div class="btn-cont">
-        <button id="clearboard">Clear Board</button>
+        <button id="clearboard" type="button">Clear board</button>
+        <button id="moveitems" type="button" aria-pressed="false">Move items</button>
         <div class="labelledinput">
             <label for="pwidth" id="strokelabel">Stroke</label>
-            <input type="range" id="pwidth" min="1" max="10" value="1" step="0.01">
+            <input type="range" id="pwidth" min="1" max="20" value="1" step="0.01">
         </div>
         <div class="labelledinput">
-            <label for="pstroke">Brush color</label>
-            <input type="color" id="pstroke">
+            <label id="brush-color-label">Brush color</label>
+            <div id="color-swatch" role="button" tabindex="0" aria-labelledby="brush-color-label"></div>
+            <input type="color" id="pstroke" aria-hidden="true" tabindex="-1">
         </div>
-        <h2>Rosh</h2>
         <a href="" id="link"></a>
        
-    </div>    
-    <canvas id="canvas"></canvas>
+    </div>
+    <div class="history-actions" role="group" aria-label="History">
+        <button id="undo" type="button" aria-label="Undo" title="Undo" aria-disabled="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 14 4 9l5-5"></path>
+                <path d="M4 9h9a7 7 0 0 1 0 14h-2"></path>
+            </svg>
+        </button>
+        <button id="redo" type="button" aria-label="Redo" title="Redo" aria-disabled="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m15 14 5-5-5-5"></path>
+                <path d="M20 9h-9a7 7 0 0 0 0 14h2"></path>
+            </svg>
+        </button>
+    </div>
+    <h2 id="watermark">Rosh</h2>
+    <main id="board" aria-label="Whiteboard">
+        <canvas id="canvas" aria-label="Drawing layer"></canvas>
+        <div id="items" aria-label="Pasted items"></div>
+    </main>
 
 
 

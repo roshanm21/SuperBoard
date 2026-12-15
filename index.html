@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="X-UA-Compatible" content="IE=7">
+    <meta name="description" content="This is a very basic whiteboard made by Rosh workspace. ~Early access">
+    <title>R - Whiteboard</title>
+    <link rel="stylesheet" href="./style.css">
+    
+</head>
+<body>
+    
+    <div class="btn-cont">
+        <button id="clearboard">Clear Board</button>
+        <div class="labelledinput">
+            <label for="pwidth" id="strokelabel">Stroke</label>
+            <input type="range" id="pwidth" min="1" max="10" value="1" step="0.01">
+        </div>
+        <div class="labelledinput">
+            <label for="pstroke">Brush color</label>
+            <input type="color" id="pstroke">
+        </div>
+        <h2>Rosh</h2>
+        <a href="" id="link"></a>
+       
+    </div>    
+    <canvas id="canvas"></canvas>
+
+
+
+
+
+<script src="./app.js"></script>
+</body>
+</html>
